@@ -25,7 +25,7 @@ Socialite::setFacadeApplication($app);
 Socialite::clearResolvedInstances();
 
 $manager = $app->make(SocialiteManager::class);
-if (!$manager instanceof SocialiteManager || $manager !== $app->make(SocialiteManager::class)) {
+if (! $manager instanceof SocialiteManager || $manager !== $app->make(SocialiteManager::class)) {
     throw new RuntimeException('Socialite manager must be registered as a singleton.');
 }
 if (Socialite::getFacadeRoot() !== $manager) {
