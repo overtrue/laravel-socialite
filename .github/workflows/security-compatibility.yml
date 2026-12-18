@@ -1,0 +1,70 @@
+name: Security compatibility
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  consumer:
+    name: PHP ${{ matrix.php }} / ${{ matrix.dependencies }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4', '8.5', '8.6']
+        dependencies: [lowest, highest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          tools: composer:v2
+          coverage: none
+      - name: Validate library manifest
+        run: composer validate --no-check-publish
+      - name: Resolve a Laravel 13 consumer
+        env:
+          DEPENDENCIES: ${{ matrix.dependencies }}
+        run: |
+          consumer="$RUNNER_TEMP/consumer"
+          mkdir -p "$consumer"
+          cd "$consumer"
+          composer init --name=local/consumer --no-interaction
+          composer config repositories.local path "$GITHUB_WORKSPACE"
+          composer require 'overtrue/laravel-socialite:@dev' 'laravel/framework:^13.0' --no-update --no-interaction
+          args=(--prefer-dist --no-interaction --prefer-stable)
+          if [ "$DEPENDENCIES" = lowest ]; then
+            args+=(--prefer-lowest)
+          fi
+          composer update "${args[@]}"
+          composer check-platform-reqs
+          composer show overtrue/socialite
+          composer show guzzlehttp/guzzle
+          composer show laravel/framework
+          composer audit --locked --no-dev
+          composer audit --locked
+      - name: Verify Laravel integration
+        run: php tests/consumer-smoke.php "$RUNNER_TEMP/consumer/vendor/autoload.php"
+      - name: Lint PHP
+        run: find src tests -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  development-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.6'
+          tools: composer:v2
+          coverage: none
+      - name: Resolve repository development dependencies
+        run: composer update --prefer-dist --no-interaction --prefer-stable --no-scripts
+      - run: composer check-platform-reqs
+      - run: composer audit --locked --no-dev
+      - run: composer audit --locked
+      - run: composer check-style
